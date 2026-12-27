@@ -3,3 +3,6 @@ uploads/
 node_modules/
 .env
 *.log
+publish.sh
+.published
+
