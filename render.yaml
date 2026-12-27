@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: renesans-tadbirlar
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/state
+    envVars:
+      - key: NODE_ENV
+        value: production

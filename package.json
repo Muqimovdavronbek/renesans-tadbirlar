@@ -1,0 +1,12 @@
+{
+  "name": "renesans-tadbir-web",
+  "version": "2.0.0",
+  "description": "Renesans Tadbirlar — Mukammal universitet tadbirlari web platformasi (Node.js + SQLite + PWA)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

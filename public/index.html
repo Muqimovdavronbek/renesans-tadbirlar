@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f4f7fc">
+  <meta name="description" content="Renesans Tadbirlar 2.0 — AI yuz tanishli tadbir fotogalereyasi, QR chipta, shaxsiy shtrix-kodli NB PDF, yillik ijtimoiy faollik portfeli va tyutor arizalari platformasi.">
+  <title>Renesans — Universitet tadbirlari & AI Portfel platformasi</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=24">
+  <script src="vendor/face-api.js?v=24" defer></script>
+  <script src="ai-face.js?v=24" defer></script>
+  <script src="qr.js?v=24" defer></script>
+  <script src="app.js?v=24" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Asosiy mazmunga o‘tish</a>
+  <div class="mobile-scrim" id="mobileScrim" hidden></div>
+
+  <aside class="sidebar" id="sidebar" aria-label="Yon navigatsiya">
+    <a class="brand" href="#events" aria-label="Renesans bosh sahifa">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 36 36" fill="none">
+          <path d="M9 27V9h9a6 6 0 0 1 0 12h-9m9 0 9 6" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="m24 6 5 5" stroke="#b8dcff" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+      </span>
+      <span>renesans<span class="brand-sub">TADBIRLAR PLATFORMASI</span></span>
+    </a>
+
+    <div class="workspace-label">
+      <span class="university-symbol" data-icon="university"></span>
+      <span>Universitet hamjamiyati<small id="sidebarUnivHint">Yagona tadbirlar platformasi</small></span>
+    </div>
+
+    <p class="nav-label">ASOSIY</p>
+    <nav aria-label="Asosiy navigatsiya">
+      <a class="nav-link" href="#events" data-route="events"><span data-icon="grid"></span>Tadbirlar<span class="nav-active-dot"></span></a>
+      <a class="nav-link" href="#gallery" data-route="gallery"><span data-icon="camera"></span>Rasmlar<span class="nav-count nav-count-ai" id="aiMatchCount" hidden>0</span></a>
+      <a class="nav-link" href="#registrations" data-route="registrations"><span data-icon="ticket"></span>Mening ishtirokim<span class="nav-count" id="registrationCount" hidden>0</span></a>
+      <a class="nav-link" href="#documents" data-route="documents"><span data-icon="file"></span>NB Hujjatlarim</a>
+      <a class="nav-link" href="#portfolio" data-route="portfolio"><span data-icon="trophy"></span>Ijtimoiy faollik</a>
+      <a class="nav-link" href="#calendar" data-route="calendar"><span data-icon="calendar"></span>Taqvim</a>
+      <a class="nav-link" href="#saved" data-route="saved"><span data-icon="bookmark"></span>Saqlanganlar<span class="nav-count" id="savedCount" hidden>0</span></a>
+      <a class="nav-link" href="#leaderboard" data-route="leaderboard"><span data-icon="award"></span>Reyting jadvali</a>
+    </nav>
+
+    <p class="nav-label nav-label-second" id="navManageLabel">TYUTOR VA BOSHQARUV</p>
+    <nav aria-label="Tyutor, tashkilotchi va mas’ul navigatsiyasi">
+      <a class="nav-link" href="#create" data-route="create" id="navCreate"><span data-icon="plus-square"></span>Tyutor / Tadbir arizasi</a>
+      <a class="nav-link" href="#manage" data-route="manage" id="navManage"><span data-icon="sliders"></span>Tadbirlarim & Check-in</a>
+      <a class="nav-link" href="#attendance-check" data-route="attendance-check" id="navAttendance"><span data-icon="scan"></span>Davomat & NB tekshiruv</a>
+      <a class="nav-link" href="#review" data-route="review" id="navReview"><span data-icon="shield"></span>Mas’ul paneli<span class="pending-dot" id="pendingDot" hidden></span></a>
+      <a class="nav-link" href="#analytics" data-route="analytics"><span data-icon="chart"></span>Analitika</a>
+    </nav>
+
+    <div class="sidebar-bottom">
+      <a class="nav-link settings-nav" href="#settings" data-route="settings"><span data-icon="settings"></span>Sozlamalar</a>
+      <button type="button" class="profile-button" data-action="profile" id="sidebarProfileBtn">
+        <span class="avatar" id="sidebarAvatar">ME</span>
+        <span class="profile-copy">
+          <strong id="sidebarName">Mehmon</strong>
+          <small id="sidebarGroup">Hisobga kiring</small>
+        </span>
+        <span data-icon="chevrons"></span>
+      </button>
+      <button type="button" class="demo-info" data-action="about">
+        <span class="status-dot"></span><span>Renesans Platforma</span><span data-icon="info"></span>
+      </button>
+    </div>
+  </aside>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" class="icon-button mobile-menu" id="mobileMenu" aria-label="Menyuni ochish" aria-controls="sidebar" aria-expanded="false">
+          <span data-icon="menu"></span>
+        </button>
+        <span class="breadcrumb">
+          <span data-icon="home"></span>
+          <span class="breadcrumb-slash">/</span>
+          <span id="breadcrumbText">Tadbirlar</span>
+        </span>
+      </div>
+
+      <div class="topbar-right">
+        <span class="live-badge" id="rolePill" hidden>TALABA</span>
+        <button type="button" class="icon-button theme-toggle" id="themeToggle" data-action="toggle-theme" aria-label="Qora rejimga o‘tish" title="Qora rejimga o‘tish">
+          <span data-icon="moon"></span>
+        </button>
+        <button type="button" class="icon-button notification-button" id="topbarNotifBtn" data-action="notifications" aria-label="Bildirishnomalar" hidden>
+          <span data-icon="bell"></span>
+          <span class="notif-badge" id="notificationCount" hidden>0</span>
+        </button>
+        <button type="button" class="button button-light button-small" id="topbarRegisterBtn" data-action="open-register" hidden>Ro‘yxatdan o‘tish</button>
+        <button type="button" class="button button-primary button-small" id="topbarAuthBtn" data-action="open-auth" hidden>Kirish</button>
+        <button type="button" class="avatar topbar-avatar" data-action="profile" id="topbarAvatar" aria-label="Hisobim" hidden>ME</button>
+      </div>
+    </header>
+
+    <main id="main" tabindex="-1"></main>
+
+    <footer class="page-footer">
+      <span>© 2026 Renesans Tadbirlar</span>
+      <span>Barcha vaqtlar Toshkent vaqti bilan · UTC+5</span>
+      <button type="button" data-action="about">Platforma haqida <span data-icon="arrow-up-right"></span></button>
+    </footer>
+  </div>
+
+  <nav class="mobile-nav" aria-label="Telefon navigatsiyasi">
+    <a href="#events" data-route="events"><span data-icon="grid"></span>Tadbirlar</a>
+    <a href="#gallery" data-route="gallery"><span data-icon="camera"></span>Rasmlar</a>
+    <a href="#documents" data-route="documents"><span data-icon="file"></span>NB PDF</a>
+    <a href="#portfolio" data-route="portfolio"><span data-icon="trophy"></span>Portfel</a>
+    <a href="#create" data-route="create"><span data-icon="plus-square"></span>Ariza</a>
+  </nav>
+
+  <dialog id="appDialog" closedby="any" aria-labelledby="dialogTitle">
+    <div id="dialogContent"></div>
+  </dialog>
+
+  <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+</body>
+</html>
