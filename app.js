@@ -181,8 +181,13 @@ function toast(message, type = "success") {
   setTimeout(() => node.remove(), 5500);
 }
 
+let useStaticApi = Boolean(window.RenesansStaticAPI?.shouldUseStaticMode?.());
+
 async function api(path, options = {}) {
   const { body, method = body === undefined ? "GET" : "POST", binary = false } = options;
+  if (useStaticApi && window.RenesansStaticAPI) {
+    return window.RenesansStaticAPI.handle(path, { body, method, binary });
+  }
   const headers = {};
   let payload = body;
   if (body !== undefined && !(body instanceof FormData)) {
@@ -194,7 +199,15 @@ async function api(path, options = {}) {
   try {
     res = await fetch(path, { method, credentials: "same-origin", cache: "no-store", headers, body: payload });
   } catch {
+    if (window.RenesansStaticAPI && path === "/api/state") {
+      useStaticApi = true;
+      return window.RenesansStaticAPI.handle(path, { body, method, binary });
+    }
     throw new Error("Serverga ulanib bo‘lmadi. Aloqani tekshiring.");
+  }
+  if (window.RenesansStaticAPI && path === "/api/state" && (!res.ok || !(res.headers.get("content-type") || "").includes("application/json"))) {
+    useStaticApi = true;
+    return window.RenesansStaticAPI.handle(path, { body, method, binary });
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -850,7 +863,7 @@ function showEventDetail(id) {
         <button type="button" class="button button-ghost button-small" data-action="open-gallery-upload" data-id="${h(id)}">${icon("camera")}AI Galereyaga rasm yuklash (${ev.photosCount || 0})</button>
         <a class="button button-light button-small" href="${tgUrl}" target="_blank" rel="noopener">${icon("share")}Telegram</a>
         <button type="button" class="button button-light button-small" data-action="copy-link" data-url="${h(shareUrl)}">Havola</button>
-        <a class="button button-light button-small" href="/api/events/${encodeURIComponent(id)}/ics">${icon("calendar")}.ics</a>
+        <button type="button" class="button button-light button-small" data-action="download-ics" data-id="${h(id)}">${icon("calendar")}.ics</button>
         <a class="button button-light button-small" href="${gcalUrl}" target="_blank" rel="noopener">Google Cal</a>
       </div>` : ""}
 
@@ -1051,7 +1064,7 @@ function showCalendarDay(dateStr) {
   const list = state.events.filter(e => e.status === "approved" && e.date === dateStr);
   showDialog(modalHead(dateText(dateStr, true), `${list.length} ta tadbir`) + `<div class="dialog-body"><div class="day-events-list">
     ${list.map(e => `<div class="day-event-item"><div><h3>${h(e.title)}</h3><p>${h(e.time)} – ${h(e.endTime)} · ${h(e.location)}</p></div>
-      <div style="display:flex;gap:6px"><a class="button button-light button-small" href="/api/events/${encodeURIComponent(e.id)}/ics">${icon("calendar")}</a>
+      <div style="display:flex;gap:6px"><button type="button" class="button button-light button-small" data-action="download-ics" data-id="${h(e.id)}">${icon("calendar")}</button>
       <button type="button" class="button button-primary button-small" data-action="detail" data-id="${h(e.id)}">Ko‘rish</button></div></div>`).join("")}
   </div></div>`);
 }
@@ -1795,6 +1808,7 @@ document.addEventListener("click", async e => {
       }
       case "decision": showDecisionModal(id, btn.dataset.decision); break;
       case "upload-order": showUploadOrderModal(id); break;
+      case "download-ics": saveBlob(await api(`/api/events/${encodeURIComponent(id)}/ics`, { binary: true }), `renesans-${id}.ics`); break;
       case "download-order": saveBlob(await api(`/api/events/${encodeURIComponent(id)}/order`, { binary: true }), `universitet-buyrugi-${id}.pdf`); break;
       case "download-certificate": saveBlob(await api(`/api/events/${encodeURIComponent(id)}/certificate`, { binary: true }), `NB-shaxsiy-${id}.pdf`); toast("Shaxsiy shtrix-kodli NB PDF yuklab olindi!"); break;
       case "download-portfolio-pdf":
@@ -2071,7 +2085,7 @@ $("#mobileScrim").addEventListener("click", closeMobileMenu);
 window.addEventListener("hashchange", () => { closeDialog(); render(); window.scrollTo(0, 0); });
 systemTheme?.addEventListener?.("change", () => { if (state.settings.theme === "system") applyPreferences(); });
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 (async function boot() {
   hydrateIcons();

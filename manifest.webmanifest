@@ -2,7 +2,7 @@
   "name": "Renesans Tadbirlar 2.0",
   "short_name": "Renesans",
   "description": "Universitet tadbirlari, QR chipta, kutish ro‘yxati, rasmiy NB PDF va faollik reytingi platformasi.",
-  "start_url": "/#events",
+  "start_url": "./#events",
   "display": "standalone",
   "background_color": "#f5f7fc",
   "theme_color": "#2455d9",
