@@ -12,9 +12,9 @@ window.RenesansAI = (() => {
       loadPromise = (async () => {
         onStatus?.("AI neyrotarmoq modellari yuklanmoqda...");
         await Promise.all([
-          window.faceapi.nets.tinyFaceDetector.loadFromUri("/models"),
-          window.faceapi.nets.faceLandmark68TinyNet.loadFromUri("/models"),
-          window.faceapi.nets.faceRecognitionNet.loadFromUri("/models")
+          window.faceapi.nets.tinyFaceDetector.loadFromUri("models"),
+          window.faceapi.nets.faceLandmark68TinyNet.loadFromUri("models"),
+          window.faceapi.nets.faceRecognitionNet.loadFromUri("models")
         ]);
       })().catch(err => {
         loadPromise = null;
