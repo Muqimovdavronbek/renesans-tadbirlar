@@ -161,9 +161,48 @@ function canJoin(ev) {
   if (state.authenticated && ev.scope === "internal" && ev.university !== state.profile.university && state.role !== "admin") return false;
   return true;
 }
+function getStoredApiBase() {
+  try {
+    const qs = new URLSearchParams(location.search);
+    const fromQs = qs.get("api");
+    if (fromQs !== null) {
+      const clean = fromQs.trim().replace(/\/+$/, "");
+      if (clean) localStorage.setItem("renesans_api_base", clean);
+      else localStorage.removeItem("renesans_api_base");
+      return clean;
+    }
+    const stored = String(localStorage.getItem("renesans_api_base") || "").trim().replace(/\/+$/, "");
+    if (stored) return stored;
+    return String(window.RENESANS_API_BASE || "").trim().replace(/\/+$/, "");
+  } catch {
+    return "";
+  }
+}
+
+function getStoredToken() {
+  try { return localStorage.getItem("renesans_api_token") || ""; } catch { return ""; }
+}
+
+function setStoredToken(token) {
+  try {
+    if (token) localStorage.setItem("renesans_api_token", token);
+    else localStorage.removeItem("renesans_api_token");
+  } catch {}
+}
+
+let apiBase = getStoredApiBase();
+let useStaticApi = !apiBase && Boolean(window.RenesansStaticAPI?.shouldUseStaticMode?.());
+
+function mediaUrl(pathOrUrl) {
+  if (!pathOrUrl) return "";
+  if (/^(https?:|data:|blob:)/i.test(pathOrUrl)) return pathOrUrl;
+  if (apiBase && pathOrUrl.startsWith("/uploads/")) return apiBase + pathOrUrl;
+  return pathOrUrl;
+}
+
 function coverSrc(ev, hero = false) {
   if (hero) return "assets/campus-hero.webp";
-  if (ev.coverUrl) return ev.coverUrl;
+  if (ev.coverUrl) return mediaUrl(ev.coverUrl);
   if (ev.id === "e6") return "assets/music.webp";
   return EVENT_PHOTOS[ev.category] || "assets/quiz.webp";
 }
@@ -181,8 +220,6 @@ function toast(message, type = "success") {
   setTimeout(() => node.remove(), 5500);
 }
 
-let useStaticApi = Boolean(window.RenesansStaticAPI?.shouldUseStaticMode?.());
-
 async function api(path, options = {}) {
   const { body, method = body === undefined ? "GET" : "POST", binary = false } = options;
   if (useStaticApi && window.RenesansStaticAPI) {
@@ -194,18 +231,21 @@ async function api(path, options = {}) {
     headers["Content-Type"] = "application/json";
     payload = JSON.stringify(body);
   }
+  const bearer = getStoredToken();
+  if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
   if (method !== "GET" && state.csrf) headers["X-CSRF-Token"] = state.csrf;
+  const fullUrl = apiBase ? apiBase + path : path;
   let res;
   try {
-    res = await fetch(path, { method, credentials: "same-origin", cache: "no-store", headers, body: payload });
+    res = await fetch(fullUrl, { method, credentials: apiBase ? "include" : "same-origin", cache: "no-store", headers, body: payload });
   } catch {
-    if (window.RenesansStaticAPI && path === "/api/state") {
+    if (!apiBase && window.RenesansStaticAPI && path === "/api/state") {
       useStaticApi = true;
       return window.RenesansStaticAPI.handle(path, { body, method, binary });
     }
-    throw new Error("Serverga ulanib bo‘lmadi. Aloqani tekshiring.");
+    throw new Error("Serverga ulanib bo‘lmadi. Aloqani yoki Backend API manzilini tekshiring.");
   }
-  if (window.RenesansStaticAPI && path === "/api/state" && (!res.ok || !(res.headers.get("content-type") || "").includes("application/json"))) {
+  if (!apiBase && window.RenesansStaticAPI && path === "/api/state" && (!res.ok || !(res.headers.get("content-type") || "").includes("application/json"))) {
     useStaticApi = true;
     return window.RenesansStaticAPI.handle(path, { body, method, binary });
   }
@@ -217,6 +257,15 @@ async function api(path, options = {}) {
 }
 
 function saveBlob(blob, filename) {
+  if (window.RenesansNative?.saveBase64File) {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const base64 = String(reader.result || "").split(",")[1] || "";
+      window.RenesansNative.saveBase64File(base64, filename, blob.type || "application/octet-stream");
+    };
+    reader.readAsDataURL(blob);
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url; a.download = filename;
@@ -406,7 +455,7 @@ function renderAiPhotos() {
     // 1. Face ID Profile Card
     `<section class="ai-hero-card">
       <div class="face-avatar-box">
-        ${p.faceEnrolled && p.facePhotoUrl ? `<img src="${h(p.facePhotoUrl)}" alt="Mening suratim">` : icon("camera")}
+        ${p.faceEnrolled && p.facePhotoUrl ? `<img src="${h(mediaUrl(p.facePhotoUrl))}" alt="Mening suratim">` : icon("camera")}
       </div>
       <div>
         <span class="ai-status-pill ${p.faceEnrolled ? "verified" : ""}">${icon(p.faceEnrolled ? "check-circle" : "sparkles")}${p.faceEnrolled ? "Siz tushgan rasmlarni topish yoqilgan" : "Mening suratim kiritilmagan"}</span>
@@ -439,7 +488,7 @@ function renderAiPhotos() {
           return `<article class="ai-match-card ${isConf ? "confirmed" : ""}">
             <div class="photo-stage">
               <div class="photo-stage-fit">
-                <img src="${h(m.url)}" alt="${h(m.eventTitle)}">
+                <img src="${h(mediaUrl(m.url))}" alt="${h(m.eventTitle)}">
                 <div class="face-overlay-box" style="left:${(m.box.x * 100).toFixed(2)}%;top:${(m.box.y * 100).toFixed(2)}%;width:${(m.box.w * 100).toFixed(2)}%;height:${(m.box.h * 100).toFixed(2)}%">
                   <span class="face-overlay-tag">Siz · ${m.confidence}%</span>
                 </div>
@@ -488,7 +537,7 @@ function renderAiPhotos() {
         ${galleryItems.map(g => `<article class="media-card">
           <div class="photo-stage">
             <div class="photo-stage-fit">
-              <img loading="lazy" src="${h(g.url)}" alt="${h(g.eventTitle)}">
+              <img loading="lazy" src="${h(mediaUrl(g.url))}" alt="${h(g.eventTitle)}">
               ${g.faces.map(f => `<div class="face-overlay-box" style="left:${(f.box.x * 100).toFixed(2)}%;top:${(f.box.y * 100).toFixed(2)}%;width:${(f.box.w * 100).toFixed(2)}%;height:${(f.box.h * 100).toFixed(2)}%;border-color:${f.matchedName ? "#22c55e" : "#60a5fa"}">
                 ${f.matchedName ? `<span class="face-overlay-tag">${h(f.matchedName)} (${f.confidence}%)</span>` : ""}
               </div>`).join("")}
@@ -1160,7 +1209,7 @@ function renderPortfolio() {
       ${reports.map(item => {
         const title = eventById(item.eventId)?.title || "Tadbir";
         return `<article class="media-card">
-          ${item.type.startsWith("video/") ? `<video controls preload="metadata" src="${h(item.url)}"></video>` : `<img loading="lazy" src="${h(item.url)}" alt="${h(title)}">`}
+          ${item.type.startsWith("video/") ? `<video controls preload="metadata" src="${h(mediaUrl(item.url))}"></video>` : `<img loading="lazy" src="${h(mediaUrl(item.url))}" alt="${h(title)}">`}
           <div class="media-card-body">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
               <span class="ai-status-pill ${item.aiVerified ? "verified" : ""}" style="font-size:11px">${item.aiVerified ? `🤖 AI Yuz Tasdiqlagan (${item.aiConfidence}%)` : "Qo‘lda yuklangan"}</span>
@@ -1594,6 +1643,17 @@ function renderSettings() {
           </div>
           <div class="form-actions"><button type="submit" class="button button-light">Parolni yangilash</button></div>
         </form>
+        <form id="apiServerForm" class="panel"><div class="panel-heading"><h2>Backend API Serveri</h2><span class="status-badge ${useStaticApi ? "pending" : ""}">${useStaticApi ? "Oflayn rejim" : "Jonli server"}</span></div>
+          <p class="panel-description" style="margin-bottom:12px">Umumiy universitet serveriga (Render / VPS / LAN) ulash uchun API manzilini kiriting. Bo‘sh qoldirsangiz oflayn/avtomatik rejim ishlaydi.</p>
+          <div class="dialog-form">
+            <div class="field"><label for="apiBaseInput">Server manzili (URL)</label><input id="apiBaseInput" name="apiBase" type="url" value="${h(apiBase)}" placeholder="https://renesans-tadbirlar.onrender.com"></div>
+            <p class="form-error" role="alert"></p>
+          </div>
+          <div class="form-actions">
+            ${apiBase ? `<button type="button" class="button button-light" data-action="reset-api-base">Uzish</button>` : ""}
+            <button type="submit" class="button button-primary">Ulash va tekshirish</button>
+          </div>
+        </form>
       </div>
     </div>`;
 }
@@ -1667,7 +1727,10 @@ function showAboutModal() {
       <li>${icon("shield")}<span><strong>Shaxsiy Shtrix-Kodli NB Hujjati:</strong> Har bir talaba IDsiga biriktirilgan bir martalik Code-128 shtrix-kodli NB PDF — boshqa shaxs ishlata olmaydi!</span></li>
       <li>${icon("plus-square")}<span><strong>Tyutor Arizalari & Davomat Nazorati:</strong> Tyutorlar tadbir tashkil etishga ariza beradi va istalgan talaba tadbirga haqiqatan borgan-bormaganini tekshiradi.</span></li>
     </ul>
-    <div class="dialog-footer"><button type="button" class="button button-primary" data-action="close">Tushunarli ${icon("check")}</button></div>
+    <div class="dialog-footer split">
+      <a class="button button-ghost" href="https://github.com/Muqimovdavronbek/renesans-tadbirlar/releases/latest" target="_blank" rel="noopener">${icon("download")}Android APK (v2.0.0)</a>
+      <button type="button" class="button button-primary" data-action="close">Tushunarli ${icon("check")}</button>
+    </div>
   </div>`);
 }
 
@@ -1753,9 +1816,18 @@ document.addEventListener("click", async e => {
       case "auth-tab": showAuthModal(btn.dataset.tab); break;
       case "logout":
         await api("/api/auth/logout", { body: {} });
+        setStoredToken("");
         closeDialog();
         await refreshState(true);
         toast("Hisobdan chiqdingiz.");
+        break;
+      case "reset-api-base":
+        try { localStorage.removeItem("renesans_api_base"); } catch {}
+        setStoredToken("");
+        apiBase = "";
+        useStaticApi = Boolean(window.RenesansStaticAPI?.shouldUseStaticMode?.());
+        await refreshState(true);
+        toast("Standart/oflayn rejimga qaytildi.");
         break;
       case "profile": showProfileModal(); break;
       case "about": showAboutModal(); break;
@@ -1963,9 +2035,13 @@ document.addEventListener("submit", async e => {
         ? `🤖 AI yuzingizni tasdiqladi (${res.aiConfidence}%)! Portfelga qo‘shildi (+20 ball)!`
         : "Hisobot portfelga saqlandi (+15 ball).");
     } else if (form.id === "loginForm") {
-      await api("/api/auth/login", { body: obj }); closeDialog(); await refreshState(true); toast("Xush kelibsiz!");
+      const res = await api("/api/auth/login", { body: obj });
+      if (res.token) setStoredToken(res.token);
+      closeDialog(); await refreshState(true); toast("Xush kelibsiz!");
     } else if (form.id === "registerForm") {
-      await api("/api/auth/register", { body: obj }); closeDialog(); await refreshState(true); toast("Hisobingiz yaratildi!");
+      const res = await api("/api/auth/register", { body: obj });
+      if (res.token) setStoredToken(res.token);
+      closeDialog(); await refreshState(true); toast("Hisobingiz yaratildi!");
     } else if (form.id === "joinForm") {
       const res = await api(`/api/events/${encodeURIComponent(id)}/join`, { body: { needsDocument: fd.has("needsDocument"), teamName: obj.teamName || "", teamMembers: obj.teamMembers || "" } });
       closeDialog(); await refreshState();
@@ -2022,6 +2098,25 @@ document.addEventListener("submit", async e => {
       closeDialog();
       if (reviewTab === "users") await loadAdminUsers();
       toast(`Yangi hisob yaratildi (${res.id})!`);
+    } else if (form.id === "apiServerForm") {
+      const rawUrl = String(obj.apiBase || "").trim().replace(/\/+$/, "");
+      if (!rawUrl) {
+        try { localStorage.removeItem("renesans_api_base"); } catch {}
+        setStoredToken("");
+        apiBase = "";
+        useStaticApi = Boolean(window.RenesansStaticAPI?.shouldUseStaticMode?.());
+        await refreshState(true);
+        toast("Standart rejimga o‘tildi.");
+      } else {
+        const healthRes = await fetch(rawUrl + "/api/health", { cache: "no-store" });
+        if (!healthRes.ok) throw new Error("Server /api/health javob bermadi.");
+        try { localStorage.setItem("renesans_api_base", rawUrl); } catch {}
+        setStoredToken("");
+        apiBase = rawUrl;
+        useStaticApi = false;
+        await refreshState(true);
+        toast("Jonli Backend API serveriga muvaffaqiyatli ulandi!");
+      }
     }
   } catch (err) {
     const p1 = $("#faceEnrollProgress"), p2 = $("#galleryAiProgress"), p3 = $("#evidenceAiProgress");

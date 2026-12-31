@@ -18,6 +18,7 @@ const {
 } = require("./src/db");
 const { parseRequestBody, detectFileSignature } = require("./src/multipart");
 const { generateCertificatePdf, generateAnnualPortfolioPdf } = require("./src/pdf");
+const { buildOpenApiSpec } = require("./src/openapi");
 const {
   MATCH_THRESHOLD,
   parseDescriptor,
@@ -54,12 +55,40 @@ const MIME_TYPES = {
 
 const VALID_CATEGORIES = new Set(["science", "tech", "culture", "sport", "volunteer"]);
 
+const CONFIGURED_ORIGINS = String(process.env.ALLOWED_ORIGINS || "")
+  .split(",")
+  .map(s => s.trim())
+  .filter(Boolean);
+
+function isAllowedOrigin(origin) {
+  if (!origin) return false;
+  if (CONFIGURED_ORIGINS.includes("*")) return true;
+  if (CONFIGURED_ORIGINS.includes(origin)) return true;
+  if (origin === "https://muqimovdavronbek.github.io" || origin === "https://appassets.renesans.local") return true;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return true;
+  return false;
+}
+
+function corsHeaders(req) {
+  const origin = req.headers.origin;
+  if (!isAllowedOrigin(origin)) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Credentials": "true",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-CSRF-Token",
+    "Access-Control-Expose-Headers": "Content-Disposition",
+    "Vary": "Origin"
+  };
+}
+
 function sendJson(res, status, data, headers = {}) {
   const body = JSON.stringify(data);
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
+    ...(res._corsHeaders || {}),
     ...headers
   });
   res.end(body);
@@ -90,7 +119,10 @@ function createSession(userId) {
 }
 
 function getSession(req) {
-  const token = parseCookies(req).renesans_sid;
+  const authHeader = String(req.headers.authorization || "");
+  const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  const cookieToken = parseCookies(req).renesans_sid || "";
+  const token = bearerToken || cookieToken;
   if (!token) return null;
   const row = db.prepare(`
     SELECT s.token, s.user_id, s.csrf, s.expires_at, u.*
@@ -101,6 +133,7 @@ function getSession(req) {
     if (row) db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
     return null;
   }
+  row.authType = bearerToken ? "bearer" : "cookie";
   return row;
 }
 
@@ -559,7 +592,7 @@ function requireAuth(req, res, session) {
     sendError(res, 401, "Davom etish uchun hisobingizga kiring.");
     return false;
   }
-  if (req.method !== "GET" && req.method !== "HEAD") {
+  if (req.method !== "GET" && req.method !== "HEAD" && session.authType !== "bearer") {
     const sentCsrf = req.headers["x-csrf-token"];
     if (!sentCsrf || sentCsrf !== session.csrf) {
       sendError(res, 403, "Xavfsizlik tokeni mos kelmadi. Sahifani yangilang.");
@@ -663,7 +696,7 @@ function serveStaticFile(res, baseDir, reqPath) {
   const ext = path.extname(fullPath).toLowerCase();
   const mime = MIME_TYPES[ext] || "application/octet-stream";
   const cacheControl = [".webp", ".png", ".jpg", ".bin"].includes(ext) ? "public, max-age=604800" : "no-cache";
-  res.writeHead(200, { "Content-Type": mime, "Cache-Control": cacheControl, "X-Content-Type-Options": "nosniff" });
+  res.writeHead(200, { "Content-Type": mime, "Cache-Control": cacheControl, "X-Content-Type-Options": "nosniff", ...(res._corsHeaders || {}) });
   fs.createReadStream(fullPath).pipe(res);
   return true;
 }
@@ -672,6 +705,25 @@ async function handleApi(req, res, url) {
   const method = req.method;
   const pathname = url.pathname;
   const session = getSession(req);
+
+  if (method === "GET" && pathname === "/api/health") {
+    const usersCount = db.prepare("SELECT COUNT(*) as c FROM users").get().c;
+    return sendJson(res, 200, {
+      status: "ok",
+      service: "renesans-tadbirlar-api",
+      version: "2.0.0",
+      db: "connected",
+      users: usersCount,
+      uptimeSec: Math.round(process.uptime()),
+      timestamp: new Date().toISOString()
+    });
+  }
+
+  if (method === "GET" && pathname === "/api/openapi.json") {
+    const proto = req.headers["x-forwarded-proto"] || "http";
+    const originUrl = req.headers.host ? `${proto}://${req.headers.host}` : "";
+    return sendJson(res, 200, buildOpenApiSpec(originUrl));
+  }
 
   if (method === "GET" && (pathname === "/api/state" || pathname === "/api/bootstrap")) {
     return sendJson(res, 200, buildStatePayload(session));
@@ -685,7 +737,7 @@ async function handleApi(req, res, url) {
     const user = db.prepare("SELECT * FROM users WHERE lower(login) = ? OR lower(id) = ?").get(login, login);
     if (!user || !verifyPassword(password, user.password_hash)) return sendError(res, 401, "Login/ID yoki parol noto‘g‘ri.");
     const sess = createSession(user.id);
-    return sendJson(res, 200, { ok: true, userId: user.id }, { "Set-Cookie": sessionCookieHeader(sess.token) });
+    return sendJson(res, 200, { ok: true, userId: user.id, token: sess.token, csrf: sess.csrf }, { "Set-Cookie": sessionCookieHeader(sess.token) });
   }
 
   if (method === "POST" && pathname === "/api/auth/register") {
@@ -723,7 +775,7 @@ async function handleApi(req, res, url) {
       }
     }
     const sess = createSession(userId);
-    return sendJson(res, 201, { ok: true, userId }, { "Set-Cookie": sessionCookieHeader(sess.token) });
+    return sendJson(res, 201, { ok: true, userId, token: sess.token, csrf: sess.csrf }, { "Set-Cookie": sessionCookieHeader(sess.token) });
   }
 
   if (method === "POST" && pathname === "/api/auth/logout") {
@@ -735,7 +787,7 @@ async function handleApi(req, res, url) {
   if (method === "GET" && icsMatch) {
     const ev = db.prepare("SELECT * FROM events WHERE id = ? AND status = 'approved'").get(decodeURIComponent(icsMatch[1]));
     if (!ev) return sendError(res, 404, "Tadbir topilmadi.");
-    res.writeHead(200, { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": `attachment; filename="renesans-${ev.id}.ics"` });
+    res.writeHead(200, { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": `attachment; filename="renesans-${ev.id}.ics"`, ...(res._corsHeaders || {}) });
     return res.end(buildIcs(ev));
   }
 
@@ -929,7 +981,8 @@ async function handleApi(req, res, url) {
 
     res.writeHead(200, {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="Renesans-Ijtimoiy-Faollik-${year}-${session.user_id}.pdf"`
+      "Content-Disposition": `attachment; filename="Renesans-Ijtimoiy-Faollik-${year}-${session.user_id}.pdf"`,
+      ...(res._corsHeaders || {})
     });
     return res.end(pdfBuf);
   }
@@ -1235,7 +1288,7 @@ async function handleApi(req, res, url) {
         if (!order) return sendError(res, 404, "Buyruq topilmadi.");
         const full = path.join(UPLOADS_DIR, order.file_path);
         if (!fs.existsSync(full)) return sendError(res, 404, "Buyruq fayli topilmadi.");
-        res.writeHead(200, { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="Renesans-buyruq-${order.number.replace(/[^a-zA-Z0-9-]/g, "-")}.pdf"` });
+        res.writeHead(200, { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="Renesans-buyruq-${order.number.replace(/[^a-zA-Z0-9-]/g, "-")}.pdf"`, ...(res._corsHeaders || {}) });
         return fs.createReadStream(full).pipe(res);
       }
     }
@@ -1254,7 +1307,7 @@ async function handleApi(req, res, url) {
         checkedAt: reg.checked_at, ticketCode: reg.code,
         aiVerified: Boolean(reg.ai_verified), aiConfidence: reg.ai_confidence
       });
-      res.writeHead(200, { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="NB-${reg.verify_code}.pdf"` });
+      res.writeHead(200, { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="NB-${reg.verify_code}.pdf"`, ...(res._corsHeaders || {}) });
       return res.end(pdfBuf);
     }
 
@@ -1421,6 +1474,11 @@ async function handleApi(req, res, url) {
 
 const server = http.createServer(async (req, res) => {
   try {
+    res._corsHeaders = corsHeaders(req);
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, { "Access-Control-Max-Age": "86400", ...res._corsHeaders });
+      return res.end();
+    }
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
     if (url.pathname.startsWith("/api/")) return await handleApi(req, res, url);
     if (url.pathname.startsWith("/uploads/")) {

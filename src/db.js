@@ -6,8 +6,9 @@ const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 const { generateCertificatePdf } = require("./pdf");
 
-const DATA_DIR = path.join(__dirname, "..", "data");
-const UPLOADS_DIR = path.join(__dirname, "..", "uploads");
+const DATA_ROOT = process.env.DATA_ROOT ? path.resolve(process.env.DATA_ROOT) : "";
+const DATA_DIR = DATA_ROOT ? path.join(DATA_ROOT, "data") : path.join(__dirname, "..", "data");
+const UPLOADS_DIR = DATA_ROOT ? path.join(DATA_ROOT, "uploads") : path.join(__dirname, "..", "uploads");
 const DB_PATH = path.join(DATA_DIR, "renesans.db");
 
 const UNIVERSITIES = [

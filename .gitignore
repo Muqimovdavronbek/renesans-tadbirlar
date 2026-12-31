@@ -5,4 +5,6 @@ node_modules/
 *.log
 publish.sh
 .published
-
+android/build/
+android/*.jks
+dist/

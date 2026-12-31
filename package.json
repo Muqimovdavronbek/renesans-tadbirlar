@@ -1,10 +1,12 @@
 {
   "name": "renesans-tadbir-web",
   "version": "2.0.0",
-  "description": "Renesans Tadbirlar — Mukammal universitet tadbirlari web platformasi (Node.js + SQLite + PWA)",
+  "description": "Renesans Tadbirlar — Universitet tadbirlari REST API, Web/PWA va Android APK platformasi",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test tests/api.test.mjs",
+    "build:apk": "bash android/build-apk.sh"
   },
   "engines": {
     "node": ">=22.5.0"

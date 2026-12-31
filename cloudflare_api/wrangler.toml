@@ -1,0 +1,11 @@
+name = "renesans-tadbirlar-api"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://muqimovdavronbek.github.io,https://appassets.renesans.local,http://localhost:3080,http://127.0.0.1:3080"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "renesans-tadbirlar-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"

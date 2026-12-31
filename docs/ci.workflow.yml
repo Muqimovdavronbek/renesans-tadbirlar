@@ -1,0 +1,30 @@
+name: CI — API & Syntax Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: JavaScript syntax checks
+        run: |
+          node --check server.js
+          node --check src/db.js
+          node --check src/face.js
+          node --check src/multipart.js
+          node --check src/openapi.js
+          node --check src/pdf.js
+          node --check public/ai-face.js
+          node --check public/app.js
+          node --check public/qr.js
+          node --check public/static-api.js
+      - name: Run REST API integration tests
+        run: npm test
