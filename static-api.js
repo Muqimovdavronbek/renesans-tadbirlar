@@ -1718,10 +1718,16 @@ window.RenesansStaticAPI = (() => {
 
   function shouldUseStaticMode() {
     if (typeof window === "undefined") return false;
+    try {
+      const qs = new URLSearchParams(window.location.search);
+      if (qs.get("api")) return false;
+      if (localStorage.getItem("renesans_api_base")) return false;
+      if (window.RENESANS_API_BASE) return false;
+      if (qs.get("mode") === "static") return true;
+    } catch {}
     const host = window.location.hostname || "";
     const proto = window.location.protocol || "";
-    if (proto === "file:" || host.endsWith(".github.io") || host.endsWith(".pages.dev")) return true;
-    try { if (new URLSearchParams(window.location.search).get("mode") === "static") return true; } catch {}
+    if (proto === "file:" || host.endsWith(".github.io") || host.endsWith(".pages.dev") || host === "appassets.renesans.local") return true;
     return false;
   }
 

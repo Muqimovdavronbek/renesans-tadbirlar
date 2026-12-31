@@ -78,6 +78,7 @@ const CATEGORIES = [
 const ROLE_NAMES = { student: "Talaba", organizer: "Tashkilotchi", tutor: "Tyutor", admin: "Mas’ul", guest: "Mehmon" };
 const DISPLAY_NAMES = {
   events: "Tadbirlar",
+  "ai-assistant": "Renesans AI Yordamchi",
   gallery: "Rasmlar",
   registrations: "Mening ishtirokim",
   calendar: "Taqvim",
@@ -161,9 +162,92 @@ function canJoin(ev) {
   if (state.authenticated && ev.scope === "internal" && ev.university !== state.profile.university && state.role !== "admin") return false;
   return true;
 }
+function getStoredApiBase() {
+  try {
+    const qs = new URLSearchParams(location.search);
+    const fromQs = qs.get("api");
+    if (fromQs !== null) {
+      const clean = fromQs.trim().replace(/\/+$/, "");
+      if (clean) localStorage.setItem("renesans_api_base", clean);
+      else localStorage.removeItem("renesans_api_base");
+      return clean;
+    }
+    const stored = String(localStorage.getItem("renesans_api_base") || "").trim().replace(/\/+$/, "");
+    if (stored) return stored;
+    return String(window.RENESANS_API_BASE || "").trim().replace(/\/+$/, "");
+  } catch {
+    return String(window.RENESANS_API_BASE || "").trim().replace(/\/+$/, "");
+  }
+}
+
+function getStoredGeminiKey() {
+  try { return String(localStorage.getItem("renesans_gemini_key") || "").trim(); } catch { return ""; }
+}
+function setStoredGeminiKey(k) {
+  try {
+    if (k) localStorage.setItem("renesans_gemini_key", k.trim());
+    else localStorage.removeItem("renesans_gemini_key");
+  } catch {}
+}
+
+let aiChatHistory = [
+  { role: "model", text: "Assalomu alaykum! Men Renesans AI Yordamchisiman (Gemini). Universitet tadbirlari, QR chipta, NB hujjati yoki ijtimoiy faollik ballari haqida istalgan savolingizni bering!" }
+];
+let aiChatBusy = false;
+
+async function callDirectGemini(promptText, systemPrompt = "") {
+  const key = getStoredGeminiKey();
+  if (!key) throw new Error("Gemini API kaliti ulanmagan.");
+  const models = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"];
+  let lastErr = "Gemini javob bermadi";
+  for (const model of models) {
+    const body = {
+      contents: [{ role: "user", parts: [{ text: promptText }] }],
+      generationConfig: { maxOutputTokens: 700 }
+    };
+    if (systemPrompt) body.systemInstruction = { parts: [{ text: systemPrompt }] };
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify(body)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const txt = (data?.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("\n").trim();
+      if (txt) return { reply: txt, model };
+    } else {
+      const j = await res.json().catch(() => null);
+      lastErr = j?.error?.message || `HTTP ${res.status}`;
+      if (res.status === 401 || res.status === 403) break;
+    }
+  }
+  throw new Error(lastErr);
+}
+
+function getStoredToken() {
+  try { return localStorage.getItem("renesans_api_token") || ""; } catch { return ""; }
+}
+
+function setStoredToken(token) {
+  try {
+    if (token) localStorage.setItem("renesans_api_token", token);
+    else localStorage.removeItem("renesans_api_token");
+  } catch {}
+}
+
+let apiBase = getStoredApiBase();
+let useStaticApi = !apiBase && Boolean(window.RenesansStaticAPI?.shouldUseStaticMode?.());
+
+function mediaUrl(pathOrUrl) {
+  if (!pathOrUrl) return "";
+  if (/^(https?:|data:|blob:)/i.test(pathOrUrl)) return pathOrUrl;
+  if (apiBase && pathOrUrl.startsWith("/uploads/")) return apiBase + pathOrUrl;
+  return pathOrUrl;
+}
+
 function coverSrc(ev, hero = false) {
   if (hero) return "assets/campus-hero.webp";
-  if (ev.coverUrl) return ev.coverUrl;
+  if (ev.coverUrl) return mediaUrl(ev.coverUrl);
   if (ev.id === "e6") return "assets/music.webp";
   return EVENT_PHOTOS[ev.category] || "assets/quiz.webp";
 }
@@ -181,8 +265,6 @@ function toast(message, type = "success") {
   setTimeout(() => node.remove(), 5500);
 }
 
-let useStaticApi = Boolean(window.RenesansStaticAPI?.shouldUseStaticMode?.());
-
 async function api(path, options = {}) {
   const { body, method = body === undefined ? "GET" : "POST", binary = false } = options;
   if (useStaticApi && window.RenesansStaticAPI) {
@@ -194,18 +276,21 @@ async function api(path, options = {}) {
     headers["Content-Type"] = "application/json";
     payload = JSON.stringify(body);
   }
+  const bearer = getStoredToken();
+  if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
   if (method !== "GET" && state.csrf) headers["X-CSRF-Token"] = state.csrf;
+  const fullUrl = apiBase ? apiBase + path : path;
   let res;
   try {
-    res = await fetch(path, { method, credentials: "same-origin", cache: "no-store", headers, body: payload });
+    res = await fetch(fullUrl, { method, credentials: apiBase ? "omit" : "same-origin", cache: "no-store", headers, body: payload });
   } catch {
-    if (window.RenesansStaticAPI && path === "/api/state") {
+    if (!apiBase && window.RenesansStaticAPI && path === "/api/state") {
       useStaticApi = true;
       return window.RenesansStaticAPI.handle(path, { body, method, binary });
     }
-    throw new Error("Serverga ulanib bo‘lmadi. Aloqani tekshiring.");
+    throw new Error("Serverga ulanib bo‘lmadi. Aloqani yoki Backend API manzilini tekshiring.");
   }
-  if (window.RenesansStaticAPI && path === "/api/state" && (!res.ok || !(res.headers.get("content-type") || "").includes("application/json"))) {
+  if (!apiBase && window.RenesansStaticAPI && path === "/api/state" && (!res.ok || !(res.headers.get("content-type") || "").includes("application/json"))) {
     useStaticApi = true;
     return window.RenesansStaticAPI.handle(path, { body, method, binary });
   }
@@ -217,6 +302,15 @@ async function api(path, options = {}) {
 }
 
 function saveBlob(blob, filename) {
+  if (window.RenesansNative?.saveBase64File) {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const base64 = String(reader.result || "").split(",")[1] || "";
+      window.RenesansNative.saveBase64File(base64, filename, blob.type || "application/octet-stream");
+    };
+    reader.readAsDataURL(blob);
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url; a.download = filename;
@@ -372,6 +466,7 @@ function render() {
 
   const renderers = {
     events: renderEvents,
+    "ai-assistant": renderAiAssistant,
     gallery: renderAiPhotos,
     registrations: renderRegistrations,
     calendar: renderCalendar,
@@ -390,6 +485,80 @@ function render() {
   closeMobileMenu();
 }
 
+function renderAiAssistant() {
+  const hasServerAi = Boolean(!useStaticApi && state.aiConfigured);
+  const hasLocalKey = Boolean(getStoredGeminiKey());
+  const isLive = hasServerAi || hasLocalKey;
+  const quickQuestions = [
+    "Yaqin kunlarda qanday tadbirlar bor?",
+    "Shaxsiy shtrix-kodli NB hujjatini qanday olaman?",
+    "Ijtimoiy faollik ballari va darajalar qanday hisoblanadi?",
+    "AI yuz tanish orqali rasmlarimni qanday topaman?"
+  ];
+  main.innerHTML = pageHeading(
+    "Renesans AI Yordamchi",
+    "Gemini AI asosida ishlaydigan aqlli kampus maslahatchisi — tadbirlar tavsiyasi, NB qoidalari va ariza matnlarini yozishda yordam beradi.",
+    `<span class="ai-status-pill ${isLive ? "verified" : ""}">${icon("sparkles")}${isLive ? (hasServerAi ? "Gemini AI Live (Server)" : "Gemini AI Live (Shaxsiy kalit)") : "Gemini AI ulanmagan"}</span>`
+  ) + `
+    <section class="ai-chat-shell">
+      ${!isLive ? `<div class="info-banner warning">${icon("alert")}<span><strong>Gemini AI API hali ulanmagan.</strong> Umumiy serverda <code>GEMINI_API_KEY</code> sozlangach avtomatik ishlaydi, yoki quyida o‘zingizning bepul Google AI Studio kalitingizni kiritib hoziroq ishlatishingiz mumkin.</span></div>
+      <form id="localGeminiKeyForm" class="ai-chat-form" style="flex-wrap:wrap">
+        <input name="geminiKey" type="password" placeholder="AIza... (Google AI Studio bepul kaliti)" required minlength="20">
+        <button type="submit" class="button button-primary button-small">Kalitni ulash</button>
+        <a class="button button-light button-small" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Bepul kalit olish</a>
+      </form>` : ""}
+      <div class="ai-quick-prompts">
+        ${quickQuestions.map(q => `<button type="button" class="button button-light button-small" data-action="ai-quick-ask" data-q="${h(q)}">${h(q)}</button>`).join("")}
+      </div>
+      <div class="ai-chat-messages" id="aiChatMessages">
+        ${aiChatHistory.map(m => `<div class="ai-msg ${m.role === "user" ? "user" : "model"}">${h(m.text)}</div>`).join("")}
+        ${aiChatBusy ? `<div class="ai-msg model">Gemini AI javob yozmoqda...</div>` : ""}
+      </div>
+      <form id="aiChatForm" class="ai-chat-form">
+        <input id="aiChatInput" name="message" type="text" placeholder="Tadbirlar, NB hujjati yoki portfel haqida savol yozing..." required maxlength="1000" ${aiChatBusy ? "disabled" : ""}>
+        <button type="submit" class="button button-primary" ${aiChatBusy ? "disabled" : ""}>${icon("sparkles")}Yuborish</button>
+      </form>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <small style="color:var(--subtle)">Powered by Google Gemini Flash API</small>
+        <div style="display:flex;gap:8px">
+          ${hasLocalKey ? `<button type="button" class="text-link" data-action="clear-gemini-key">Shaxsiy kalitni uzish</button>` : ""}
+          <button type="button" class="text-link" data-action="clear-ai-chat">Suhbatni tozalash</button>
+        </div>
+      </div>
+    </section>`;
+  const box = $("#aiChatMessages");
+  if (box) box.scrollTop = box.scrollHeight;
+}
+
+async function sendAiChatMessage(text) {
+  const clean = String(text || "").trim();
+  if (!clean || aiChatBusy) return;
+  aiChatHistory.push({ role: "user", text: clean });
+  aiChatBusy = true;
+  renderAiAssistant();
+  try {
+    let replyText = "";
+    if (!useStaticApi && state.aiConfigured) {
+      const res = await api("/api/ai/chat", { body: { message: clean, history: aiChatHistory.slice(-8, -1) } });
+      replyText = res.reply;
+    } else if (getStoredGeminiKey()) {
+      const evSummary = (state.events || []).filter(e => e.status === "approved").slice(0, 10)
+        .map(e => `- ${e.title} (${e.date} ${e.time}, ${e.location}, ${e.university})`).join("\n");
+      const sys = `Sen Renesans Tadbirlar 2.0 universitet platformasining AI Yordamchisisan. O'zbek (lotin) tilida qisqa va aniq javob ber. Joriy tadbirlar:\n${evSummary}`;
+      const res = await callDirectGemini(clean, sys);
+      replyText = res.reply;
+    } else {
+      throw new Error("Gemini AI API ulanmagan. Tepadan API kalitni ulang yoki jonli serverga ulaning.");
+    }
+    aiChatHistory.push({ role: "model", text: replyText });
+  } catch (err) {
+    aiChatHistory.push({ role: "model", text: "⚠️ " + (err?.message || "AI bilan aloqa uzildi.") });
+  } finally {
+    aiChatBusy = false;
+    if (routeName() === "ai-assistant") renderAiAssistant();
+  }
+}
+
 /* =========================== AI FACE RECOGNITION & "SIZ TUSHIB QOLGAN RASMLAR" =========================== */
 function renderAiPhotos() {
   if (!state.authenticated) return renderAuthPrompt("Rasmlar", "Tadbirlardagi umumiy rasmlar va siz tushgan rasmlarni avtomatik topish bo‘limi.");
@@ -406,7 +575,7 @@ function renderAiPhotos() {
     // 1. Face ID Profile Card
     `<section class="ai-hero-card">
       <div class="face-avatar-box">
-        ${p.faceEnrolled && p.facePhotoUrl ? `<img src="${h(p.facePhotoUrl)}" alt="Mening suratim">` : icon("camera")}
+        ${p.faceEnrolled && p.facePhotoUrl ? `<img src="${h(mediaUrl(p.facePhotoUrl))}" alt="Mening suratim">` : icon("camera")}
       </div>
       <div>
         <span class="ai-status-pill ${p.faceEnrolled ? "verified" : ""}">${icon(p.faceEnrolled ? "check-circle" : "sparkles")}${p.faceEnrolled ? "Siz tushgan rasmlarni topish yoqilgan" : "Mening suratim kiritilmagan"}</span>
@@ -439,7 +608,7 @@ function renderAiPhotos() {
           return `<article class="ai-match-card ${isConf ? "confirmed" : ""}">
             <div class="photo-stage">
               <div class="photo-stage-fit">
-                <img src="${h(m.url)}" alt="${h(m.eventTitle)}">
+                <img src="${h(mediaUrl(m.url))}" alt="${h(m.eventTitle)}">
                 <div class="face-overlay-box" style="left:${(m.box.x * 100).toFixed(2)}%;top:${(m.box.y * 100).toFixed(2)}%;width:${(m.box.w * 100).toFixed(2)}%;height:${(m.box.h * 100).toFixed(2)}%">
                   <span class="face-overlay-tag">Siz · ${m.confidence}%</span>
                 </div>
@@ -488,7 +657,7 @@ function renderAiPhotos() {
         ${galleryItems.map(g => `<article class="media-card">
           <div class="photo-stage">
             <div class="photo-stage-fit">
-              <img loading="lazy" src="${h(g.url)}" alt="${h(g.eventTitle)}">
+              <img loading="lazy" src="${h(mediaUrl(g.url))}" alt="${h(g.eventTitle)}">
               ${g.faces.map(f => `<div class="face-overlay-box" style="left:${(f.box.x * 100).toFixed(2)}%;top:${(f.box.y * 100).toFixed(2)}%;width:${(f.box.w * 100).toFixed(2)}%;height:${(f.box.h * 100).toFixed(2)}%;border-color:${f.matchedName ? "#22c55e" : "#60a5fa"}">
                 ${f.matchedName ? `<span class="face-overlay-tag">${h(f.matchedName)} (${f.confidence}%)</span>` : ""}
               </div>`).join("")}
@@ -1160,7 +1329,7 @@ function renderPortfolio() {
       ${reports.map(item => {
         const title = eventById(item.eventId)?.title || "Tadbir";
         return `<article class="media-card">
-          ${item.type.startsWith("video/") ? `<video controls preload="metadata" src="${h(item.url)}"></video>` : `<img loading="lazy" src="${h(item.url)}" alt="${h(title)}">`}
+          ${item.type.startsWith("video/") ? `<video controls preload="metadata" src="${h(mediaUrl(item.url))}"></video>` : `<img loading="lazy" src="${h(mediaUrl(item.url))}" alt="${h(title)}">`}
           <div class="media-card-body">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
               <span class="ai-status-pill ${item.aiVerified ? "verified" : ""}" style="font-size:11px">${item.aiVerified ? `🤖 AI Yuz Tasdiqlagan (${item.aiConfidence}%)` : "Qo‘lda yuklangan"}</span>
@@ -1240,7 +1409,7 @@ function eventFormMarkup(ev = null) {
         <input id="targetGroups" name="targetGroups" maxlength="120" value="${h(ev?.targetGroups || "")}" placeholder="Masalan: KI-21, KI-22, DI-22 yoki Barcha 1-kurslar"></div>
       <div class="field field-full"><label for="eventCover">Muqova rasmi / afisha (ixtiyoriy)</label>
         <input id="eventCover" name="cover" type="file" accept="image/jpeg,image/png,image/webp"></div>
-      <div class="field field-full"><label for="eventDescription">Tadbir maqsadi va dasturi <span class="required">*</span></label>
+      <div class="field field-full"><div class="field-label-row"><label for="eventDescription">Tadbir maqsadi va dasturi <span class="required">*</span></label><button type="button" class="button button-ghost button-small" data-action="ai-draft-event">${icon("sparkles")}AI bilan tavsif yozish</button></div>
         <textarea id="eventDescription" name="description" required minlength="20" maxlength="4000" placeholder="Tadbir dasturi, kutilayotgan natija va ishtirok shartlarini yozing...">${h(ev?.description || "")}</textarea></div>
     </div>
 
@@ -1594,6 +1763,17 @@ function renderSettings() {
           </div>
           <div class="form-actions"><button type="submit" class="button button-light">Parolni yangilash</button></div>
         </form>
+        <form id="apiServerForm" class="panel"><div class="panel-heading"><h2>Backend API Serveri</h2><span class="status-badge ${useStaticApi ? "pending" : ""}">${useStaticApi ? "Oflayn rejim" : "Jonli server"}</span></div>
+          <p class="panel-description" style="margin-bottom:12px">Umumiy universitet serveriga (Render / VPS / LAN) ulash uchun API manzilini kiriting. Bo‘sh qoldirsangiz oflayn/avtomatik rejim ishlaydi.</p>
+          <div class="dialog-form">
+            <div class="field"><label for="apiBaseInput">Server manzili (URL)</label><input id="apiBaseInput" name="apiBase" type="url" value="${h(apiBase)}" placeholder="https://renesans-tadbirlar.onrender.com"></div>
+            <p class="form-error" role="alert"></p>
+          </div>
+          <div class="form-actions">
+            ${apiBase ? `<button type="button" class="button button-light" data-action="reset-api-base">Uzish</button>` : ""}
+            <button type="submit" class="button button-primary">Ulash va tekshirish</button>
+          </div>
+        </form>
       </div>
     </div>`;
 }
@@ -1667,7 +1847,10 @@ function showAboutModal() {
       <li>${icon("shield")}<span><strong>Shaxsiy Shtrix-Kodli NB Hujjati:</strong> Har bir talaba IDsiga biriktirilgan bir martalik Code-128 shtrix-kodli NB PDF — boshqa shaxs ishlata olmaydi!</span></li>
       <li>${icon("plus-square")}<span><strong>Tyutor Arizalari & Davomat Nazorati:</strong> Tyutorlar tadbir tashkil etishga ariza beradi va istalgan talaba tadbirga haqiqatan borgan-bormaganini tekshiradi.</span></li>
     </ul>
-    <div class="dialog-footer"><button type="button" class="button button-primary" data-action="close">Tushunarli ${icon("check")}</button></div>
+    <div class="dialog-footer split">
+      <a class="button button-ghost" href="https://github.com/Muqimovdavronbek/renesans-tadbirlar/releases/latest" target="_blank" rel="noopener">${icon("download")}Android APK (v2.0.0)</a>
+      <button type="button" class="button button-primary" data-action="close">Tushunarli ${icon("check")}</button>
+    </div>
   </div>`);
 }
 
@@ -1753,9 +1936,18 @@ document.addEventListener("click", async e => {
       case "auth-tab": showAuthModal(btn.dataset.tab); break;
       case "logout":
         await api("/api/auth/logout", { body: {} });
+        setStoredToken("");
         closeDialog();
         await refreshState(true);
         toast("Hisobdan chiqdingiz.");
+        break;
+      case "reset-api-base":
+        try { localStorage.removeItem("renesans_api_base"); } catch {}
+        setStoredToken("");
+        apiBase = "";
+        useStaticApi = Boolean(window.RenesansStaticAPI?.shouldUseStaticMode?.());
+        await refreshState(true);
+        toast("Standart/oflayn rejimga qaytildi.");
         break;
       case "profile": showProfileModal(); break;
       case "about": showAboutModal(); break;
@@ -1824,6 +2016,44 @@ document.addEventListener("click", async e => {
         await refreshState(); toast("Hisobot o‘chirildi."); break;
 
       /* AI Face Recognition Actions */
+      case "ai-quick-ask": await sendAiChatMessage(btn.dataset.q || ""); break;
+      case "clear-ai-chat":
+        aiChatHistory = [{ role: "model", text: "Suhbat tozalandi. Yangi savolingizni bering!" }];
+        renderAiAssistant(); break;
+      case "clear-gemini-key":
+        setStoredGeminiKey("");
+        renderAiAssistant(); toast("Shaxsiy Gemini kaliti o‘chirildi."); break;
+      case "ai-draft-event": {
+        const titleEl = $("#eventTitle");
+        const catEl = $("#eventCategory");
+        const univEl = $("#eventUniversity");
+        const descEl = $("#eventDescription");
+        const grpEl = $("#targetGroups");
+        const title = titleEl?.value?.trim() || "";
+        if (title.length < 3) { toast("Avval tadbir nomini kiriting (kamida 3 belgi).", "error"); titleEl?.focus(); break; }
+        btn.disabled = true;
+        const oldHtml = btn.innerHTML;
+        btn.textContent = "AI yozmoqda...";
+        try {
+          let drafted;
+          if (!useStaticApi && state.aiConfigured) {
+            drafted = await api("/api/ai/draft-event", { body: { title, category: catEl?.value || "tech", university: univEl?.value || "" } });
+          } else if (getStoredGeminiKey()) {
+            const p = `Universitet tadbiri uchun o'zbek (lotin) tilida 2 paragraf professional tavsif yoz (220-450 belgi). Tadbir: "${title}". Yo'nalish: ${catEl?.value || "tech"}. Faqat tavsif matnini qaytar.`;
+            const r = await callDirectGemini(p);
+            drafted = { description: r.reply, targetGroups: "" };
+          } else {
+            throw new Error("AI tavsif yozish uchun jonli AI API yoki AI Yordamchi bo‘limida Gemini kaliti ulangan bo‘lishi kerak.");
+          }
+          if (descEl && drafted.description) descEl.value = drafted.description;
+          if (grpEl && !grpEl.value && drafted.targetGroups) grpEl.value = drafted.targetGroups;
+          toast("Gemini AI tadbir tavsifini yozib berdi!");
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = oldHtml;
+        }
+        break;
+      }
       case "open-face-enroll": showFaceEnrollModal(); break;
       case "start-face-camera": startFaceEnrollCamera(); break;
       case "snap-face-camera": {
@@ -1963,9 +2193,13 @@ document.addEventListener("submit", async e => {
         ? `🤖 AI yuzingizni tasdiqladi (${res.aiConfidence}%)! Portfelga qo‘shildi (+20 ball)!`
         : "Hisobot portfelga saqlandi (+15 ball).");
     } else if (form.id === "loginForm") {
-      await api("/api/auth/login", { body: obj }); closeDialog(); await refreshState(true); toast("Xush kelibsiz!");
+      const res = await api("/api/auth/login", { body: obj });
+      if (res.token) setStoredToken(res.token);
+      closeDialog(); await refreshState(true); toast("Xush kelibsiz!");
     } else if (form.id === "registerForm") {
-      await api("/api/auth/register", { body: obj }); closeDialog(); await refreshState(true); toast("Hisobingiz yaratildi!");
+      const res = await api("/api/auth/register", { body: obj });
+      if (res.token) setStoredToken(res.token);
+      closeDialog(); await refreshState(true); toast("Hisobingiz yaratildi!");
     } else if (form.id === "joinForm") {
       const res = await api(`/api/events/${encodeURIComponent(id)}/join`, { body: { needsDocument: fd.has("needsDocument"), teamName: obj.teamName || "", teamMembers: obj.teamMembers || "" } });
       closeDialog(); await refreshState();
@@ -2022,6 +2256,35 @@ document.addEventListener("submit", async e => {
       closeDialog();
       if (reviewTab === "users") await loadAdminUsers();
       toast(`Yangi hisob yaratildi (${res.id})!`);
+    } else if (form.id === "localGeminiKeyForm") {
+      const k = String(obj.geminiKey || "").trim();
+      if (k.length < 20) throw new Error("Gemini API kaliti noto‘g‘ri ko‘rinmoqda.");
+      setStoredGeminiKey(k);
+      renderAiAssistant();
+      toast("Gemini AI kaliti ulandi!");
+    } else if (form.id === "aiChatForm") {
+      const msg = String(obj.message || "").trim();
+      form.reset();
+      await sendAiChatMessage(msg);
+    } else if (form.id === "apiServerForm") {
+      const rawUrl = String(obj.apiBase || "").trim().replace(/\/+$/, "");
+      if (!rawUrl) {
+        try { localStorage.removeItem("renesans_api_base"); } catch {}
+        setStoredToken("");
+        apiBase = "";
+        useStaticApi = Boolean(window.RenesansStaticAPI?.shouldUseStaticMode?.());
+        await refreshState(true);
+        toast("Standart rejimga o‘tildi.");
+      } else {
+        const healthRes = await fetch(rawUrl + "/api/health", { cache: "no-store" });
+        if (!healthRes.ok) throw new Error("Server /api/health javob bermadi.");
+        try { localStorage.setItem("renesans_api_base", rawUrl); } catch {}
+        setStoredToken("");
+        apiBase = rawUrl;
+        useStaticApi = false;
+        await refreshState(true);
+        toast("Jonli Backend API serveriga muvaffaqiyatli ulandi!");
+      }
     }
   } catch (err) {
     const p1 = $("#faceEnrollProgress"), p2 = $("#galleryAiProgress"), p3 = $("#evidenceAiProgress");

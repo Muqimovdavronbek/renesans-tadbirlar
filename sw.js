@@ -1,5 +1,5 @@
-const CACHE = "renesans-v25";
-const SHELL = ["./", "style.css?v=25", "ai-face.js?v=25", "qr.js?v=25", "static-api.js?v=25", "app.js?v=25", "icon.svg", "manifest.webmanifest"];
+const CACHE = "renesans-v27";
+const SHELL = ["./", "config.js?v=27", "style.css?v=27", "ai-face.js?v=27", "qr.js?v=27", "static-api.js?v=27", "app.js?v=27", "icon.svg", "manifest.webmanifest"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {}));
